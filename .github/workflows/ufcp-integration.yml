@@ -20,7 +20,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Retrieve integration package
         uses: actions/checkout@v5
@@ -48,6 +48,11 @@ jobs:
           echo "adaf4cef917c80605a81abc0cef585f7fee9a61303a699d93c15410342d55eed  package-lock.json" | sha256sum -c -
           npm ci --no-audit --no-fund
 
+      - name: Install locked Playwright Chromium and system dependencies
+        working-directory: fmg
+        run: |
+          npx --no-install playwright install --with-deps chromium
+
       - name: Verify, decrypt and integrate candidate
         env:
           UFCP_OVERLAY_KEY: ${{ secrets.UFCP_OVERLAY_KEY }}
@@ -64,7 +69,33 @@ jobs:
           python3 -c 'import sys,zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("apply_overlay.py"))' "$RUNNER_TEMP/ufcp-overlay.zip" > "$RUNNER_TEMP/ufcp-apply.py"
           python3 "$RUNNER_TEMP/ufcp-apply.py" "$GITHUB_WORKSPACE/fmg" "$RUNNER_TEMP/ufcp-overlay.zip" > "$RUNNER_TEMP/ufcp-apply.log" 2>&1 || { echo 'Candidate assembly or registry verification failed (private diagnostic suppressed).'; exit 1; }
           echo 'PASS: 586 overlay entries, 618 icon hashes and candidate registries verified.'
-          rm -f "$RUNNER_TEMP/ufcp-overlay.zip" "$RUNNER_TEMP/ufcp-apply.py" "$RUNNER_TEMP/ufcp-apply.log"
+          rm -f "$RUNNER_TEMP/ufcp-apply.py" "$RUNNER_TEMP/ufcp-apply.log"
+
+      - name: REV03.5 source resource policy verification
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ufcp-audit"
+          python3 - "$GITHUB_WORKSPACE/fmg" "$RUNNER_TEMP/ufcp-overlay.zip" "$RUNNER_TEMP/ufcp-audit" <<'PYSTATIC'
+          import csv,hashlib,io,json,pathlib,re,sys,zipfile,collections
+          root=pathlib.Path(sys.argv[1]); z=zipfile.ZipFile(sys.argv[2]); out=pathlib.Path(sys.argv[3]); out.mkdir(parents=True,exist_ok=True)
+          def rows(n): return list(csv.DictReader(io.StringIO(z.read('registries/'+n).decode('utf-8-sig'))))
+          icons=rows('Native_Icon_Candidate_Registry.csv'); names=rows('Namebase_Crosswalk.csv'); pool=json.loads(z.read('registries/Native_Generation_Pool.json')); manifest=rows('Source_Overlay_Manifest.csv')
+          h=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+          actual={str(p.relative_to(root)) for p in (root/'src/assets/icons').rglob('*.svg')}; registered={r['path'] for r in icons}
+          status=collections.Counter(r['status'] for r in icons); families=collections.Counter(r['path'].split('/')[3] for r in icons)
+          # Compare the actual shipped generation pool to the encrypted registry, not just counts.
+          t=(root/'src/data/ufcp-generation-pool.ts').read_text(); arrays={k:json.loads(re.search(r'UFCP_'+k+r': readonly string\[\] = (\[.*?\]);',t).group(1)) for k in ('CHARGES','SHIELDS','PATTERNS')}
+          ids=set(r['old_id'] for r in names); index=(root/'src/data/name-bases/index.ts').read_text(); shipped=set(json.loads(re.search(r'const IDS = (\[.*?\]);',index).group(1))); imported=set(re.findall(r'"\./([^"/]+)\.ts"',index)); extra_names=sorted(p.stem for p in (root/'src/data/name-bases').glob('*.ts') if p.stem not in ids|{'index'})
+          public_rasters=sorted(str(p.relative_to(root)) for p in (root/'public').rglob('*') if p.suffix.lower() in {'.png','.jpg','.jpeg','.avif','.webp','.gif'})
+          fonts=sorted(str(p.relative_to(root)) for p in (root/'src/assets').rglob('*') if p.suffix.lower() in {'.woff','.woff2','.ttf','.otf'})
+          checks={'icon_hashes':all(h(root/r['path'])==r['sha256'] for r in icons),'charge_pool_matches':set(arrays['CHARGES'])==set(pool['generationCharges']) and not set(arrays['CHARGES'])&set(pool['excludedFromFreshGeneration']),'shield_pool_matches':set(arrays['SHIELDS'])==set(pool['shields']),'pattern_pool_matches':set(arrays['PATTERNS'])==set(pool['patterns']),'namebase_catalogue_matches':ids==shipped==imported,'namebase_modules_match':all(h(root/r['path'])==r['new_sha256'] for r in manifest if r['path'].startswith('src/data/name-bases/'))}
+          deps=[r for r in rows('upstream/Software_Dependency_Registry.csv') if r['repo']=='FMG']
+          summary={'checks':checks,'locked_dependency_inventory_rows':len(deps),'unknown_dependency_declarations':sum(r['declared_license']=='UNKNOWN' for r in deps), 'dependency_review_pending':sum(r['status']=='DEPENDENCY_REVIEW_NOT_APPROVED' for r in deps),'registered_icons':len(icons),'icon_families':dict(families),'review_status':dict(status),'source_svg_outside_registry':len(actual-registered),'public_raster_count':len(public_rasters),'unselected_namebase_modules':len(extra_names),'source_font_files_in_assets':len(fonts),'release_clearance':False}
+          (out/'source-summary.json').write_text(json.dumps(summary,indent=2)); (out/'runtime-config.json').write_text(json.dumps({'iconIds':[r['id'] for r in icons],'namebases':{r['old_id']:r['display_name'] for r in names},'charges':arrays['CHARGES'],'excluded':pool['excludedFromFreshGeneration'],'shields':arrays['SHIELDS'],'patterns':arrays['PATTERNS']})); (out/'source-private-inventory.json').write_text(json.dumps({'unregistered_native_svg':sorted(actual-registered),'public_rasters':public_rasters,'unselected_namebases':extra_names,'font_files':fonts},indent=2))
+          print(json.dumps(summary,indent=2)); sys.exit(0 if all(checks.values()) else 1)
+          PYSTATIC
+          rm -f "$RUNNER_TEMP/ufcp-overlay.zip"
 
       - name: Apply verified REV03.4 compiler correction
         working-directory: fmg
@@ -107,9 +138,104 @@ jobs:
             exit 1
           fi
 
+      - name: Inventory compiled resources (no release approval)
+        working-directory: fmg
+        run: |
+          python3 - <<'PYBUNDLE'
+          import pathlib, json, hashlib
+          root=pathlib.Path('dist'); files=[p for p in root.rglob('*') if p.is_file()]
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          image_ext={'.png','.jpg','.jpeg','.avif','.webp','.gif','.svg','.ico'}
+          fonts={'.woff','.woff2','.ttf','.otf','.eot'}
+          print(json.dumps({'bundle_files':len(files),'bundle_raster_and_svg_files':sum(p.suffix.lower() in image_ext for p in files),'bundle_font_files':sum(p.suffix.lower() in fonts for p in files),'public_assets_copied_unchanged':sum((root/p.relative_to('public')).is_file() and sha(root/p.relative_to('public'))==sha(p) for p in pathlib.Path('public').rglob('*') if p.is_file()),'release_clearance':False},indent=2))
+          PYBUNDLE
+
+      - name: REV03.5 native browser generation and export audit
+        working-directory: fmg
+        env:
+          UFCP_AUDIT_DIR: ${{ runner.temp }}/ufcp-audit
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > ufcp-native-audit.mjs <<'JSNATIVE'
+          import { chromium } from 'playwright';
+          import fs from 'node:fs/promises';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          const dir=process.env.UFCP_AUDIT_DIR;
+          const cfg=JSON.parse(await fs.readFile(path.join(dir,'runtime-config.json'),'utf8'));
+          const origin='http://127.0.0.1:4173';
+          const url=origin+'/Fantasy-Map-Generator/';
+          const report={worlds:[],release_clearance:false};
+          let browser;
+          const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
+          const check=(r,key,value)=>{r.checks[key]=Boolean(value);};
+          const waitMap=(page,n=0)=>page.waitForFunction(n=>(window.FMG?.mapHistory?.length??0)>n,n,{timeout:120000});
+          const capture=async(page,action,file)=>{const pending=page.waitForEvent('download',{timeout:90000});await action();const download=await pending;await download.saveAs(file);return fs.readFile(file);};
+          const parseMap=b=>{const x=b.toString('utf8').split('\r\n');if(x.length<57)throw Error('invalid map structure');return {header:x[0],settings:JSON.parse(x[1]),svg:x[5],cultures:JSON.parse(x[13]),states:JSON.parse(x[14]),burgs:JSON.parse(x[15]),provinces:JSON.parse(x[30]),fonts:JSON.parse(x[34]),relief:JSON.parse(x[49]),styles:JSON.parse(x[48]),cells:x[16]};};
+          const nativeEntities=m=>[m.states,m.provinces,m.burgs].flat().filter(x=>x?.i&&!x.removed&&x.coa);
+          const stable=m=>JSON.stringify({seed:m.settings.seed,cultureSet:m.settings.cultures.set,cultures:m.cultures.filter(x=>x?.i&&!x.removed).map(x=>[x.i,x.name,x.base]),entities:nativeEntities(m).map(x=>[x.i,x.name,x.coa]),relief:m.relief,cells:m.cells});
+          const coaOK=c=>!c.icon&&!c.division&&!c.ordinaries?.length&&!c.inscriptions?.length&&!c.diaper&&cfg.shields.includes(c.shield)&&(!c.t1?.includes('-')||cfg.patterns.includes(c.t1.split('-')[0]))&&(c.charges??[]).every(x=>cfg.charges.includes(x.charge));
+          try {
+           browser=await chromium.launch({headless:true});
+           for(const [preset,seed] of [['highFantasy','358420101'],['darkFantasy','358420102']]){
+            const r={preset,seed,checks:{},counts:{},stage:'boot'};report.worlds.push(r);
+            const context=await browser.newContext({viewport:{width:1280,height:720},serviceWorkers:'block',acceptDownloads:true});
+            let external=0,pageErrors=0,consoleErrors=0;
+            await context.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===origin||['data:','blob:'].includes(u.protocol))return route.continue();external++;return route.abort();});
+            await context.addInitScript(({preset})=>{localStorage.setItem('version','99.99.99');localStorage.setItem('fmg-locks',JSON.stringify({culturesSet:preset}));Object.defineProperty(window,'showSaveFilePicker',{value:undefined,configurable:true});},{preset});
+            const page=await context.newPage();page.setDefaultTimeout(60000);page.on('pageerror',()=>pageErrors++);page.on('console',m=>{if(m.type()==='error')consoleErrors++;});
+            try {
+             await page.goto(url+`?seed=${seed}&width=1280&height=720`,{waitUntil:'domcontentloaded'});await waitMap(page);
+             r.stage='resource-catalogues';
+             const scan=await page.evaluate(async cfg=>{
+              const F=window.FMG,p=F.pack,o=F.options.map,s=F.styles;
+              await F.NameBases.loadAll();const sets=F.IconSets.sets();const ids=sets.flatMap(x=>F.IconSets.files(x.id).map(n=>F.IconSets.symbolId(x.id,n)));
+              await F.Icons.loadAll(sets.map(x=>x.id));
+              F.Layers.show('relief','emblems','burgIcons','goods');await F.Layers.loadIcons();F.Layers.draw('relief','emblems','burgIcons','goods');
+              const renderedIds=[...p.states.map(x=>['state',x]),...p.provinces.map(x=>['province',x]),...p.burgs.map(x=>['burg',x])].filter(([_,x])=>x?.i&&!x.removed&&x.coa);
+              for(const [kind,x] of renderedIds)await F.EmblemRenderer.trigger(`${kind}COA${x.i}`,x.coa);
+              const refs=[...(p.relief??[]).map(x=>F.Relief.symbolId(x,s.relief.options.set)),...Object.values(s.burgIcons.groups).flatMap(x=>[x.groups.icons.options.icon,x.groups.anchors.options.icon]),...o.goods.map(x=>x.icon)].filter(Boolean);
+              const resolve=ref=>!!document.getElementById(ref)&&F.Icons.kind(ref)==='set';
+              const expected=new Set(cfg.iconIds),observed=new Set(ids);
+              return {seed:o.seed,preset:o.cultures.set,cells:p.cells.i.length,cultures:p.cultures.filter(x=>x?.i&&!x.removed).length,states:p.states.filter(x=>x?.i&&!x.removed).length,burgs:p.burgs.filter(x=>x?.i&&!x.removed).length,emblems:renderedIds.length,relief:p.relief?.length??0,goods:o.goods.length,ports:p.burgs.filter(x=>x?.i&&!x.removed&&x.port).length,missingRegistryIds:[...expected].filter(id=>!observed.has(id)).length,unexpectedRegistryIds:[...observed].filter(id=>!expected.has(id)).length,unloadedSets:sets.filter(x=>!F.Icons.isLoaded(x.id)).length,missingRenderedEmblems:renderedIds.filter(([kind,x])=>!document.getElementById(`${kind}COA${x.i}`)).length,unresolvedRefs:refs.filter(x=>!resolve(x)).length,missingChargeArt:cfg.charges.filter(x=>!F.Emblems.chargeIcon(x)).length,exposedExcluded:cfg.excluded.filter(x=>F.Emblems.chargeIcon(x)).length,namebases:F.NameBases.loaded().map(x=>[x.id,x.name]),customIcons:o.customIcons?.length??0};
+             },cfg);
+             r.counts=Object.fromEntries(Object.entries(scan).filter(([k,v])=>typeof v==='number'));check(r,'correct_preset_seed',scan.seed===seed&&scan.preset===preset);check(r,'nonempty_world',scan.cells>0&&scan.cultures>0&&scan.states>0&&scan.burgs>0&&scan.emblems>0&&scan.relief>0&&scan.goods>0);check(r,'catalogue',!scan.missingRegistryIds&&!scan.unexpectedRegistryIds&&!scan.unloadedSets&&!scan.missingChargeArt&&!scan.exposedExcluded);check(r,'native_rendered_refs',!scan.unresolvedRefs&&!scan.missingRenderedEmblems&&!scan.customIcons);check(r,'namebase_catalogue',scan.namebases.length===Object.keys(cfg.namebases).length&&scan.namebases.every(([id,n])=>cfg.namebases[id]===n));
+             r.stage='renderer_probes';
+             const probes=await page.evaluate(async cfg=>{const F=window.FMG;let failures=0;const check=async(id,coa)=>{try{await F.EmblemRenderer.trigger(id,coa);const el=document.getElementById(id);if(!el||!el.querySelector('path')||(coa.t1.includes('-')&&!el.querySelector('pattern'))||[...el.querySelectorAll('use')].some(u=>{const h=u.getAttribute('href')??u.getAttribute('xlink:href');return h?.startsWith('#')&&!document.getElementById(h.slice(1));}))failures++;}catch{failures++;}finally{F.EmblemRenderer.remove(id);}};for(const [i,shield] of cfg.shields.entries())await check('ufcpProbeShield'+i,{shield,t1:'argent',charges:[{charge:cfg.charges[0],t:'azure',p:'e',size:1.15}]});for(const [i,pattern] of cfg.patterns.entries())await check('ufcpProbePattern'+i,{shield:cfg.shields[0],t1:`${pattern}-argent-azure`});return failures;},cfg);r.counts.rendererProbeFailures=probes;check(r,'shield_pattern_probes',probes===0);
+             r.stage='native_exports';
+             const mapFile=path.join(dir,preset+'.map');const mapBytes=await capture(page,()=>page.evaluate(()=>window.FMG.Services.Save.toMachine()),mapFile);const m=parseMap(mapBytes);const es=nativeEntities(m);check(r,'map_export_structure',m.settings.seed===seed&&m.settings.cultures.set===preset&&es.length===scan.emblems);check(r,'map_emblem_policy',es.every(x=>coaOK(x.coa)));check(r,'map_culture_bases',m.cultures.filter(x=>x?.i&&!x.removed).every(x=>Object.hasOwn(cfg.namebases,x.base)));check(r,'map_font_policy',m.fonts.every(x=>['Arial','Georgia','Times New Roman'].includes(x.family)&&!x.url));check(r,'map_no_custom_icons',!(m.settings.customIcons?.length));
+             const svgBytes=await capture(page,()=>page.evaluate(()=>window.FMG.Services.ExportMap.exportToSvg()),path.join(dir,preset+'.svg'));
+             await page.evaluate(()=>window.FMG.Controllers.NamesbasesOverview.open());const namesBytes=await capture(page,()=>page.locator('#namesbasesDownload').click(),path.join(dir,preset+'-names.json'));const nb=JSON.parse(namesBytes);check(r,'namebase_export',nb.length===Object.keys(cfg.namebases).length&&nb.every(x=>cfg.namebases[x.id]===x.name&&x.places?.names?.length>0));
+             await page.evaluate(()=>{window.FMG.Dialog.closeAll();return window.FMG.Controllers.EmblemsEditor.openDefault();});const galleryBytes=await capture(page,()=>page.locator('#emblemsGallery').click(),path.join(dir,preset+'-gallery.html'));
+             const xml=await page.evaluate(({svg,gallery})=>{const parser=new DOMParser();const d=parser.parseFromString(svg,'image/svg+xml');const g=parser.parseFromString(gallery,'text/html');const ids=new Set([...d.querySelectorAll('[id]')].map(x=>x.id));const unresolved=[...d.querySelectorAll('use')].map(x=>x.getAttribute('href')??x.getAttribute('xlink:href')).filter(x=>x?.startsWith('#')&&!ids.has(x.slice(1))).length;const figs=[...g.querySelectorAll('figure[id]')];return {valid:d.documentElement.localName==='svg'&&!d.querySelector('parsererror'),unresolved,figures:figs.length,uniqueFigures:new Set(figs.map(f=>f.id)).size,figuresWithSvg:figs.filter(f=>f.querySelector('svg')).length};},{svg:svgBytes.toString(),gallery:galleryBytes.toString()});r.counts.galleryFigures=xml.figures;r.counts.svgUnresolved=xml.unresolved;check(r,'svg_export',xml.valid&&!xml.unresolved);check(r,'gallery_export',xml.figures===es.length&&xml.uniqueFigures===xml.figures&&xml.figuresWithSvg===xml.figures);
+             r.stage='map_roundtrip';await page.evaluate(()=>window.FMG.Dialog.closeAll());const n=await page.evaluate(()=>window.FMG.mapHistory.length);await page.locator('#mapToLoad').setInputFiles(mapFile);await waitMap(page,n);const again=await capture(page,()=>page.evaluate(()=>window.FMG.Services.Save.toMachine()),path.join(dir,preset+'-roundtrip.map'));check(r,'map_roundtrip_core',stable(m)===stable(parseMap(again)));r.exportHashes={map:digest(mapBytes),svg:digest(svgBytes),names:digest(namesBytes),gallery:digest(galleryBytes),roundtrip:digest(again)};r.stage='complete';
+            }catch{r.checks.execution=false;}finally{r.counts.externalRequestsBlocked=external;r.counts.pageErrors=pageErrors;r.counts.consoleErrors=consoleErrors;check(r,'no_page_errors',pageErrors===0);check(r,'no_external_requests',external===0);await context.close();}
+           }
+          }catch{report.launchFailed=true;}finally{await browser?.close();await fs.writeFile(path.join(dir,'runtime-summary.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));}
+          process.exitCode=report.worlds.length===2&&report.worlds.every(r=>r.stage==='complete'&&Object.values(r.checks).every(Boolean))?0:1;
+          JSNATIVE
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$UFCP_AUDIT_DIR/preview.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4173/Fantasy-Map-Generator/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:4173/Fantasy-Map-Generator/ -o /dev/null
+          result=0
+          node ufcp-native-audit.mjs > "$UFCP_AUDIT_DIR/native.log" 2>&1 || result=$?
+          if test -f "$UFCP_AUDIT_DIR/runtime-summary.json"; then
+            cat "$UFCP_AUDIT_DIR/runtime-summary.json"
+          else
+            echo 'Native browser audit stopped before producing its aggregate report; private log withheld.'
+            result=1
+          fi
+          exit "$result"
+
       - name: Clean up unpublished candidate and diagnostics
         if: always()
         run: |
-          rm -rf "$GITHUB_WORKSPACE/fmg"
+          rm -rf "$GITHUB_WORKSPACE/fmg" "$RUNNER_TEMP/ufcp-audit"
           rm -f "$RUNNER_TEMP/ufcp-overlay.zip" "$RUNNER_TEMP/ufcp-apply.py" "$RUNNER_TEMP/ufcp-apply.log" "$RUNNER_TEMP/ufcp-build.log"
-          echo 'No deployment or artifact publication configured.'
+          echo 'No deployment or artifact publication configured. Release remains blocked pending review.'
