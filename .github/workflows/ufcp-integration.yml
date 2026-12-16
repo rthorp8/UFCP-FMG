@@ -1958,7 +1958,7 @@ jobs:
               assert any(x['path']==rel and x['sha256']==digest and x['installed_match'] for x in rgb['package_files'])
           assert any(m['id']=='node_modules/rgbquant/src/rgbquant.js' and m.get('renderedLength',0)>0 for r in modules for m in r['modules'])
           assert not any(fonts[k] for k in ('original_font_matches','other_embedded_font_candidates','standalone_fonts'))
-          assert len(rem['allowed_charges'])==295 and rem['icon_registry_count']==575 and len(rem['excluded'])==43
+          assert type(rem['allowed_charges']) is int and rem['allowed_charges']==295 and rem['icon_registry_count']==575 and len(rem['excluded'])==43
           assert all(r['matches_pinned_upstream'] and r['matches_compiled'] for r in closure['public_files'])
           assert len(dist)==432
           actual={f.relative_to(root/'dist').as_posix():H(f) for f in (root/'dist').rglob('*') if f.is_file()}
