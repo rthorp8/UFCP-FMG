@@ -1,0 +1,95 @@
+name: UFCP-FMG Candidate Integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ufcp-integration.yml'
+      - 'UFCP-REV03.3-overlay.zip.enc'
+
+permissions:
+  contents: read
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+  SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Retrieve integration package
+        uses: actions/checkout@v5
+        with:
+          path: integration
+          persist-credentials: false
+
+      - name: Retrieve pinned FMG source
+        uses: actions/checkout@v5
+        with:
+          repository: Azgaar/Fantasy-Map-Generator
+          ref: 65c74ff299b54c144b6aa0b4d66ac37285fd8abc
+          path: fmg
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Verify baseline and install locked dependencies
+        working-directory: fmg
+        run: |
+          test "$(git rev-parse HEAD)" = "65c74ff299b54c144b6aa0b4d66ac37285fd8abc"
+          echo "adaf4cef917c80605a81abc0cef585f7fee9a61303a699d93c15410342d55eed  package-lock.json" | sha256sum -c -
+          npm ci --no-audit --no-fund
+
+      - name: Verify, decrypt and integrate candidate
+        env:
+          UFCP_OVERLAY_KEY: ${{ secrets.UFCP_OVERLAY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$UFCP_OVERLAY_KEY" || { echo 'Missing UFCP_OVERLAY_KEY repository secret'; exit 1; }
+          echo "af90d4ba85adffe3818e340119eb3cbc703a0a8a3175ee48cc12dcb4391d15a9  integration/UFCP-REV03.3-overlay.zip.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+            -in integration/UFCP-REV03.3-overlay.zip.enc \
+            -out "$RUNNER_TEMP/ufcp-overlay.zip" -pass env:UFCP_OVERLAY_KEY
+          echo "78fe98c46df5962e630ca899466f081dfc30f53443ceceabcf5ed3e5ea4fd787  $RUNNER_TEMP/ufcp-overlay.zip" | sha256sum -c -
+          unset UFCP_OVERLAY_KEY
+          python3 -c 'import sys,zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("apply_overlay.py"))' "$RUNNER_TEMP/ufcp-overlay.zip" > "$RUNNER_TEMP/ufcp-apply.py"
+          python3 "$RUNNER_TEMP/ufcp-apply.py" "$GITHUB_WORKSPACE/fmg" "$RUNNER_TEMP/ufcp-overlay.zip" > "$RUNNER_TEMP/ufcp-apply.log" 2>&1 || { echo 'Candidate assembly or registry verification failed (private diagnostic suppressed).'; exit 1; }
+          echo 'PASS: 586 overlay entries, 618 icon hashes and candidate registries verified.'
+          rm -f "$RUNNER_TEMP/ufcp-overlay.zip" "$RUNNER_TEMP/ufcp-apply.py" "$RUNNER_TEMP/ufcp-apply.log"
+
+      - name: Compile modified FMG (no public source logs)
+        working-directory: fmg
+        run: |
+          set -euo pipefail
+          umask 077
+          if npm run build > "$RUNNER_TEMP/ufcp-build.log" 2>&1; then
+            test -f dist/index.html
+            echo 'PASS: TypeScript and native bundle completed; dist/index.html exists.'
+          else
+            echo 'FAIL: Modified FMG compilation failed. Public output limited to TypeScript locations and diagnostic codes.'
+            python3 - "$RUNNER_TEMP/ufcp-build.log" <<'PYDIAG'
+          import pathlib,re,sys
+          data=pathlib.Path(sys.argv[1]).read_text(errors='replace')
+          pattern=r'(?m)^((?:src|scripts|electron)/[A-Za-z0-9_./-]+\(\d+,\d+\)): error (TS\d+):'
+          for loc,code in list(dict.fromkeys(re.findall(pattern,data)))[:100]:
+              print(loc,code)
+          if not re.search(pattern,data): print('No matching TypeScript diagnostic locations; full log withheld.')
+          PYDIAG
+            exit 1
+          fi
+
+      - name: Clean up unpublished candidate and diagnostics
+        if: always()
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/fmg"
+          rm -f "$RUNNER_TEMP/ufcp-overlay.zip" "$RUNNER_TEMP/ufcp-apply.py" "$RUNNER_TEMP/ufcp-apply.log" "$RUNNER_TEMP/ufcp-build.log"
+          echo 'No deployment or artifact publication configured.'
