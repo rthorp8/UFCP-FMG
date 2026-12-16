@@ -1826,7 +1826,8 @@ jobs:
                   rel=p.relative_to(root); mod['id']=mod['id'].replace(str(root)+'/','')
                   if 'node_modules' not in rel.parts: continue
                   owners=[q.relative_to(root).as_posix() for q in p.parents if q.is_relative_to(root) and (q/'package.json').is_file() and 'node_modules' in q.relative_to(root).parts]
-                  if owners and owners[0] in bypath: used.add(owners[0]); mod['package']=owners[0]
+                  owners=[q for q in owners if q in bypath]
+                  if owners: used.add(owners[0]); mod['package']=owners[0]
                   else: unknown_modules.append(str(rel))
           (out/'compiled-module-inventory.json').write_text(json.dumps(rows,indent=2)); additions=[]; gaps=[]; H=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
           for dep in deps:
@@ -1851,6 +1852,88 @@ jobs:
           (out/'dependency-inventory.json').write_text(json.dumps(deps,indent=2)); (out/'module-license-summary.json').write_text(json.dumps({'chunks':len(rows),'rendered_package_records':len(used),'rendered_packages_without_notices':sorted(used&set(gaps)),'installed_notice_gaps':gaps,'unmatched_module_ids':unknown_modules,'unresolved_declared_licenses':[d['path'] for d in deps if d.get('effective_declared_license',d['declared_license'])=='UNKNOWN'],'release_clearance':False},indent=2));
           print(json.dumps({'chunks':len(rows),'rendered_package_records':len(used),'rendered_package_notice_gaps':len(used&set(gaps)),'installed_notice_gaps':len(gaps),'unmatched_module_ids':len(unknown_modules),'release_clearance':False}))
           PYMODULE
+
+      - name: REV03.5E approved exception and exact-release evidence
+        working-directory: fmg
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PYCLOSURE'
+          import pathlib,os,json,hashlib,base64,urllib.request,tarfile,io,re,subprocess
+          root=pathlib.Path.cwd(); out=pathlib.Path(os.environ['RUNNER_TEMP'])/'ufcp-audit'
+          lock=json.loads((root/'package-lock.json').read_text())['packages']; deps=json.loads((out/'dependency-inventory.json').read_text()); summary=json.loads((out/'module-license-summary.json').read_text()); expected=json.loads('{"node_modules/alea":{"version":"1.0.1","integrity":"sha512-QU+wv+ziDXaMxRdsQg/aH7sVfWdhKps5YP97IIwFkHCsbDZA3k87JXoZ5/iuemf4ntytzIWeScrRpae8+lDrXA==","license":"MIT"},"node_modules/d3":{"version":"7.9.0","integrity":"sha512-e1U46jVP+w7Iut8Jt8ri1YsPOvFpg46k+K8TpCb0P+zjCkjkPnV7WzfDJzMHy1LnA+wj5pLT1wjO901gLXeEhA==","license":"ISC"},"node_modules/d3-array":{"version":"3.2.4","integrity":"sha512-tdQAmyA18i4J7wprpYq8ClcxZy3SC31QMeByyCFyRt7BVHdREQZ5lpzoe5mFEYZUWe+oq8HBvk9JjpibyEV4Jg==","license":"ISC"},"node_modules/d3-axis":{"version":"3.0.0","integrity":"sha512-IH5tgjV4jE/GhHkRV0HiVYPDtvfjHQlQfJHs0usq7M30XcSBvOotpmH1IgkcXsO/5gEQZD43B//fc7SRT5S+xw==","license":"ISC"},"node_modules/d3-brush":{"version":"3.0.0","integrity":"sha512-ALnjWlVYkXsVIGlOsuWH1+3udkYFI48Ljihfnh8FZPF2QS9o+PzGLBslO0PjzVoHLZ2KCVgAM8NVkXPJB2aNnQ==","license":"ISC"},"node_modules/d3-color":{"version":"3.1.0","integrity":"sha512-zg/chbXyeBtMQ1LbD/WSoW2DpC3I0mpmPdW+ynRTj/x2DAWYrIY7qeZIHidozwV24m4iavr15lNwIwLxRmOxhA==","license":"ISC"},"node_modules/d3-contour":{"version":"4.0.2","integrity":"sha512-4EzFTRIikzs47RGmdxbeUvLWtGedDUNkTcmzoeyg4sP/dvCexO47AaQL7VKy/gul85TOxw+IBgA8US2xwbToNA==","license":"ISC"},"node_modules/d3-delaunay":{"version":"6.0.4","integrity":"sha512-mdjtIZ1XLAM8bm/hx3WwjfHt6Sggek7qH043O8KEjDXN40xi3vx/6pYSVTwLjEgiXQTbvaouWKynLBiUZ6SK6A==","license":"ISC"},"node_modules/d3-dispatch":{"version":"3.0.1","integrity":"sha512-rzUyPU/S7rwUflMyLc1ETDeBj0NRuHKKAcvukozwhshr6g6c5d8zh4c2gQjY2bZ0dXeGLWc1PF174P2tVvKhfg==","license":"ISC"},"node_modules/d3-drag":{"version":"3.0.0","integrity":"sha512-pWbUJLdETVA8lQNJecMxoXfH6x+mO2UQo8rSmZ+QqxcbyA3hfeprFgIT//HW2nlHChWeIIMwS2Fq+gEARkhTkg==","license":"ISC"},"node_modules/d3-dsv":{"version":"3.0.1","integrity":"sha512-UG6OvdI5afDIFP9w4G0mNq50dSOsXHJaRE8arAS5o9ApWnIElp8GZw1Dun8vP8OyHOZ/QJUKUJwxiiCCnUwm+Q==","license":"ISC"},"node_modules/d3-ease":{"version":"3.0.1","integrity":"sha512-wR/XK3D3XcLIZwpbvQwQ5fK+8Ykds1ip7A2Txe0yxncXSdq1L9skcG7blcedkOX+ZcgxGAmLX1FrRGbADwzi0w==","license":"BSD-3-Clause"},"node_modules/d3-force":{"version":"3.0.0","integrity":"sha512-zxV/SsA+U4yte8051P4ECydjD/S+qeYtnaIyAs9tgHCqfguma/aAQDjo85A9Z6EKhBirHRJHXIgJUlffT4wdLg==","license":"ISC"},"node_modules/d3-format":{"version":"3.1.2","integrity":"sha512-AJDdYOdnyRDV5b6ArilzCPPwc1ejkHcoyFarqlPqT7zRYjhavcT3uSrqcMvsgh2CgoPbK3RCwyHaVyxYcP2Arg==","license":"ISC"},"node_modules/d3-geo":{"version":"3.1.1","integrity":"sha512-637ln3gXKXOwhalDzinUgY83KzNWZRKbYubaG+fGVuc/dxO64RRljtCTnf5ecMyE1RIdtqpkVcq0IbtU2S8j2Q==","license":"ISC"},"node_modules/d3-hierarchy":{"version":"3.1.2","integrity":"sha512-FX/9frcub54beBdugHjDCdikxThEqjnR93Qt7PvQTOHxyiNCAlvMrHhclk3cD5VeAaq9fxmfRp+CnWw9rEMBuA==","license":"ISC"},"node_modules/d3-interpolate":{"version":"3.0.1","integrity":"sha512-3bYs1rOD33uo8aqJfKP3JWPAibgw8Zm2+L9vBKEHJ2Rg+viTR7o5Mmv5mZcieN+FRYaAOWX5SJATX6k1PWz72g==","license":"ISC"},"node_modules/d3-path":{"version":"3.1.0","integrity":"sha512-p3KP5HCf/bvjBSSKuXid6Zqijx7wIfNW+J/maPs+iwR35at5JCbLUT0LzF1cnjbCHWhqzQTIN2Jpe8pRebIEFQ==","license":"ISC"},"node_modules/d3-polygon":{"version":"3.0.1","integrity":"sha512-3vbA7vXYwfe1SYhED++fPUQlWSYTTGmFmQiany/gdbiWgU/iEyQzyymwL9SkJjFFuCS4902BSzewVGsHHmHtXg==","license":"ISC"},"node_modules/d3-quadtree":{"version":"3.0.1","integrity":"sha512-04xDrxQTDTCFwP5H6hRhsRcb9xxv2RzkcsygFzmkSIOJy3PeRJP7sNk3VRIbKXcog561P9oU0/rVH6vDROAgUw==","license":"ISC"},"node_modules/d3-random":{"version":"3.0.1","integrity":"sha512-FXMe9GfxTxqd5D6jFsQ+DJ8BJS4E/fT5mqqdjovykEB2oFbTMDVdg1MGFxfQW+FBOGoB++k8swBrgwSHT1cUXQ==","license":"ISC"},"node_modules/d3-scale":{"version":"4.0.2","integrity":"sha512-GZW464g1SH7ag3Y7hXjf8RoUuAFIqklOAq3MRl4OaWabTFJY9PN/E1YklhXLh+OQ3fM9yS2nOkCoS+WLZ6kvxQ==","license":"ISC"},"node_modules/d3-scale-chromatic":{"version":"3.1.0","integrity":"sha512-A3s5PWiZ9YCXFye1o246KoscMWqf8BsD9eRiJ3He7C9OBaxKhAd5TFCdEx/7VbKtxxTsu//1mMJFrEt572cEyQ==","license":"ISC"},"node_modules/d3-selection":{"version":"3.0.0","integrity":"sha512-fmTRWbNMmsmWq6xJV8D19U/gw/bwrHfNXxrIN+HfZgnzqTHp9jOmKMhsTUjXOJnZOdZY9Q28y4yebKzqDKlxlQ==","license":"ISC"},"node_modules/d3-shape":{"version":"3.2.0","integrity":"sha512-SaLBuwGm3MOViRq2ABk3eLoxwZELpH6zhl3FbAoJ7Vm1gofKx6El1Ib5z23NUEhF9AsGl7y+dzLe5Cw2AArGTA==","license":"ISC"},"node_modules/d3-time":{"version":"3.1.0","integrity":"sha512-VqKjzBLejbSMT4IgbmVgDjpkYrNWUYJnbCGo874u7MMKIWsILRX+OpX/gTk8MqjpT1A/c6HY2dCA77ZN0lkQ2Q==","license":"ISC"},"node_modules/d3-time-format":{"version":"4.1.0","integrity":"sha512-dJxPBlzC7NugB2PDLwo9Q8JiTR3M3e4/XANkreKSUxF8vvXKqm1Yfq4Q5dl8budlunRVlUUaDUgFt7eA8D6NLg==","license":"ISC"},"node_modules/d3-timer":{"version":"3.0.1","integrity":"sha512-ndfJ/JxxMd3nw31uyKoY2naivF+r29V+Lc0svZxe1JvvIRmi8hUsrMvdOwgS1o6uBHmiz91geQ0ylPP0aj1VUA==","license":"ISC"},"node_modules/d3-transition":{"version":"3.0.1","integrity":"sha512-ApKvfjsSR6tg06xrL434C0WydLr7JewBB3V+/39RMHsaXTOG0zmt/OAXeng5M5LBm0ojmxJrpomQVZ1aPvBL4w==","license":"ISC"},"node_modules/d3-zoom":{"version":"3.0.0","integrity":"sha512-b8AmV3kfQaqWAuacbPuNbL6vahnOJflOhexLzMMNLga62+/nh0JzvJ0aO/5a5MVgUFGS7Hu1P9P03o3fJkDCyw==","license":"ISC"},"node_modules/delaunator":{"version":"5.1.0","integrity":"sha512-AGrQ4QSgssa1NGmWmLPqN5NY2KajF5MqxetNEO+o0n3ZwZZeTmt7bBnvzHWrmkZFxGgr4HdyFgelzgi06otLuQ==","license":"ISC"},"node_modules/dropbox":{"version":"10.47.0","integrity":"sha512-I/V7ofG7H7vfA3e4YV5DMIxe0K+1deSsxxagKGTNprwec+X65Y57o4n8a3Zf5+VRmoSsit46xHH2HL0ZGNMcLA==","license":"MIT"},"node_modules/eventemitter3":{"version":"5.0.4","integrity":"sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==","license":"MIT"},"node_modules/fast-diff":{"version":"1.3.0","integrity":"sha512-VxPP4NqbUjj6MaAOafWeUn2cXWLcCtljklUtZf0Ind4XQ+QPtmA0b18zZy0jIQx+ExRVCR/ZQpBmik5lXshNsw==","license":"Apache-2.0"},"node_modules/gifenc":{"version":"1.0.3","integrity":"sha512-xdr6AdrfGBcfzncONUOlXMBuc5wJDtOueE3c5rdG0oNgtINLD+f2iFZltrBRZYzACRbKr+mSVU/x98zv2u3jmw==","license":"MIT"},"node_modules/internmap":{"version":"2.0.3","integrity":"sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==","license":"ISC"},"node_modules/jszip":{"version":"3.10.2","integrity":"sha512-3l+rb15IOWtUhU0H5MFqES/T6Kh7abYwjosBey/vD6hDt8zoEffkSC5Ws5SGtgVw3gBx2NEbhTeSW1+kWkpyTQ==","license":"MIT"},"node_modules/lineclip":{"version":"2.0.0","integrity":"sha512-PosanfyLckGXZbCX+aWmfmHWWhVPnLf9iKcUefaSGGw2IBOef5XdBdyl175LEqRy/sEOZ2SEz/l7K5S93BZlYQ==","license":"ISC"},"node_modules/lodash-es":{"version":"4.18.1","integrity":"sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A==","license":"MIT"},"node_modules/lodash.clonedeep":{"version":"4.5.0","integrity":"sha512-H5ZhCF25riFd9uB5UCkVKo61m3S/xZk1x4wA6yp/L3RFP6Z/eHH1ymQcGLo7J3GMPfm0V/7m1tryHuGVxpqEBQ==","license":"MIT"},"node_modules/lodash.isequal":{"version":"4.5.0","integrity":"sha512-pDo3lu8Jhfjqls6GkMgpahsF9kCyayhgykjyLMNFTKWrpVdAQtYyB4muAMWozBB4ig/dtWAmsMxLEI8wuz+DYQ==","license":"MIT"},"node_modules/parchment":{"version":"3.0.0","integrity":"sha512-HUrJFQ/StvgmXRcQ1ftY6VEZUq3jA2t9ncFN4F84J/vN0/FPpQF+8FKXb3l6fLces6q0uOHj6NJn+2xvZnxO6A==","license":"BSD-3-Clause"},"node_modules/polylabel":{"version":"2.1.0","integrity":"sha512-ZCL9pc/BpnyBB1Es5Eh6baziBhZFS0fTlEXGarLMqbMYbAyawqGAjyo2+MfignMggSubmllMgRGcR0L0liOugg==","license":"ISC"},"node_modules/quill":{"version":"2.0.3","integrity":"sha512-xEYQBqfYx/sfb33VJiKnSJp8ehloavImQ2A6564GAbqG55PGw1dAWUn1MUbQB62t0azawUS2CZZhWCjO8gRvTw==","license":"BSD-3-Clause"},"node_modules/quill-delta":{"version":"5.1.0","integrity":"sha512-X74oCeRI4/p0ucjb5Ma8adTXd9Scumz367kkMK5V/IatcX6A0vlgLgKbzXWy5nZmCGeNJm2oQX0d2Eqj+ZIlCA==","license":"MIT"},"node_modules/rgbquant":{"version":"1.1.2","integrity":"sha512-AGuKVeUUFW5rhm4Eu/7SXQRSxs3MoXIGKP4i/5Rok89QBrOu9+ytWezuxHhCsHT9Y6z+sGPKL9PKo6X8tZNUaw==","license":"MIT (upstream evidence; exact notice pending)"},"node_modules/robust-predicates":{"version":"3.0.3","integrity":"sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==","license":"Unlicense"},"node_modules/three":{"version":"0.186.1","integrity":"sha512-blFeqb49wRCSGUGj7gtpfnSGHy2lwDk94RhUmS1c/hTby70kvChbWpkJ4Pm1390LqzzvTmzgXKHPEafJwCb8jA==","license":"MIT"},"node_modules/three-subdivide":{"version":"1.1.5","integrity":"sha512-eEWMevrsHIMnC1xbsZSQZIB8QBr8XeXZhTSAdYrLm3ZC/yTdR4ocOZ2Qi+gEyPJFOt3iirQ+SQR0jCamk7e6FQ==","license":"MIT"},"node_modules/tinyqueue":{"version":"3.0.0","integrity":"sha512-gRa9gwYU3ECmQYv3lslts5hxuIa90veaEcxDYuu3QGOIAEM2mOZkVHp48ANJuu1CURtRdHKUBY5Lm1tHV+sD4g==","license":"ISC"},"node_modules/zod":{"version":"4.6.7","integrity":"sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==","license":"MIT"}}')
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          # Pin the exact tarball using package-lock integrity, never trust unverified network text.
+          meta=lock['node_modules/rgbquant']; rgb={'version':meta['version'],'resolved':meta['resolved'],'integrity':meta['integrity'],'exact_tarball_verified':False,'notice_candidates':[],'upstream_evidence':{},'status':'REVIEW_REQUIRED'}
+          assert meta['version']=='1.1.2' and meta['integrity']==expected['node_modules/rgbquant']['integrity']
+          try:
+              with urllib.request.urlopen(meta['resolved'],timeout=45) as r: blob=r.read(20_000_001)
+              assert len(blob)<=20_000_000 and 'sha512-'+base64.b64encode(hashlib.sha512(blob).digest()).decode()==meta['integrity']
+              rgb['exact_tarball_verified']=True; rgb['tarball_sha256']=H(blob)
+              members={}
+              with tarfile.open(fileobj=io.BytesIO(blob),mode='r:gz') as t:
+                  for m in t.getmembers():
+                      if m.isfile() and m.name.startswith('package/') and m.size<=2_000_000:
+                          members[m.name.removeprefix('package/')]=t.extractfile(m).read()
+              rgb['package_files']=[{'path':k,'sha256':H(v),'installed_match':(root/'node_modules/rgbquant'/k).is_file() and (root/'node_modules/rgbquant'/k).read_bytes()==v} for k,v in sorted(members.items())]
+              assert json.loads(members['package.json'])['version']==meta['version']
+              # Save exact notices or license-related source lines; no claim of legal closure from a substring.
+              lines=[]
+              for k,v in sorted(members.items()):
+                  if not re.search(r'(?i)(readme|licen[cs]e|copying|notice|copyright|\.js$|package\.json$)',k): continue
+                  text=v.decode('utf-8',errors='replace')
+                  hits=[{'line':i,'text':line[:800]} for i,line in enumerate(text.splitlines(),1) if re.search(r'(?i)\blicen[cs]e\b|copyright|\bMIT\b|permission is hereby granted',line)]
+                  if hits: lines.append({'path':k,'sha256':H(v),'matches':hits[:60]})
+                  if re.match(r'(?i)^(license|licence|copying|notice|copyright)([._-].*|$)',pathlib.PurePosixPath(k).name):
+                      rgb['notice_candidates'].append({'path':k,'sha256':H(v),'text':text})
+              rgb['license_related_lines']=lines
+              # Check upstream commit previously observed in connector, plus npm gitHead if available.
+              refs=['dd80ef94c2256eb0af4b8451b3f5c4e1b5a70988']
+              try:
+                  with urllib.request.urlopen('https://registry.npmjs.org/rgbquant/1.1.2',timeout=30) as r: npm=json.load(r)
+                  rgb['registry_license']=npm.get('license'); rgb['registry_gitHead']=npm.get('gitHead'); rgb['registry_integrity_matches']=npm.get('dist',{}).get('integrity')==meta['integrity']
+                  gh=npm.get('gitHead','')
+                  if isinstance(gh,str) and re.fullmatch('[a-f0-9]{40}',gh) and gh not in refs: refs.insert(0,gh)
+              except Exception as ex: rgb['registry_fetch_error']=type(ex).__name__
+              for ref in refs:
+                  ev={'commit':ref,'source_matches':{}}
+                  try:
+                      url='https://raw.githubusercontent.com/leeoniya/RgbQuant.js/'+ref+'/'
+                      for k in ['package.json','src/rgbquant.js']:
+                          with urllib.request.urlopen(url+k,timeout=30) as r: b=r.read(2_000_001)
+                          ev['source_matches'][k]=k in members and members[k]==b
+                      with urllib.request.urlopen(url+'LICENSE',timeout=30) as r: license_bytes=r.read(100_001)
+                      ev['license_sha256']=H(license_bytes);ev['license_text']=license_bytes.decode('utf-8',errors='replace')
+                      ev['license_git_blob_sha1']=hashlib.sha1(b'blob '+str(len(license_bytes)).encode()+b'\0'+license_bytes).hexdigest()
+                  except Exception as ex: ev['fetch_error']=type(ex).__name__
+                  rgb['upstream_evidence'][ref]=ev
+          except Exception as ex: rgb['evidence_error']=type(ex).__name__
+          (out/'rgbquant-exact-evidence.json').write_text(json.dumps(rgb,indent=2))
+          # Reconcile approved package identities and actual installed notice hashes; not legal approval.
+          actual={d['path']:d for d in deps if d.get('observed_in_rendered_modules')}; gaps=[]; notices=[]; blocks=[]
+          for name,d in sorted(actual.items()):
+              approved=expected.get(name); l=lock.get(name,{})
+              if not approved or approved['version']!=d['version'] or approved['integrity']!=l.get('integrity'): blocks.append(name)
+              files=[]
+              for n in d['notices']:
+                  p=root/name/n['file']; good=p.is_file() and H(p.read_bytes())==n['sha256']
+                  files.append({'path':n['file'],'sha256':n['sha256'],'verified':good,'kind':n.get('kind','installed-notice-file')})
+                  if good and n.get('kind')!='embedded-MIT-candidate-review': notices.append(f'\n--- {name} {d["version"]} / {n["file"]} ---\n'+p.read_text(errors='replace'))
+                  elif good: blocks.append(name+' (embedded notice review)')
+                  else: blocks.append(name+' (notice hash mismatch)')
+              if not any(f['verified'] for f in files): gaps.append(name)
+              d['owner_approved_exception']=approved['license'] if approved else None; d['notice_verification']=files
+          # Source-level license, exact pinned checkout; include unchanged public file provenance separately.
+          upstream=(root/'LICENSE').read_bytes(); (out/'FMG-LICENSE.txt').write_bytes(upstream)
+          public=[]
+          for rel in ['dropbox.html','heightmaps/import-rules.txt','manifest.webmanifest']:
+              p=root/'public'/rel; dst=root/'dist'/rel; orig=subprocess.check_output(['git','show','HEAD:public/'+rel],cwd=root)
+              public.append({'path':rel,'source_sha256':H(p.read_bytes()),'compiled_sha256':H(dst.read_bytes()),'matches_pinned_upstream':p.read_bytes()==orig,'matches_compiled':p.read_bytes()==dst.read_bytes()})
+          (out/'reviewed-public-files.json').write_text(json.dumps(public,indent=2))
+          (out/'distributed-notices-review.txt').write_text('UFCP-FMG — exact installed-package notice evidence (review required; not approved for distribution)\nFMG upstream LICENSE:\n'+upstream.decode(errors='replace')+'\n'+''.join(notices))
+          missing=sorted(set(expected)-set(actual)); closure={'observed_package_records':len(actual),'expected_package_records':len(expected),'missing_expected_packages':missing,'package_identity_or_notice_review':blocks,'packages_without_verified_notice':gaps,'unmatched_module_ids':summary['unmatched_module_ids'],'rgbquant_tarball_verified':rgb['exact_tarball_verified'],'rgbquant_exact_notice_candidates':len(rgb['notice_candidates']),'public_files':public,'release_clearance':False,'deployment_allowed':False}
+          (out/'closure-evidence.json').write_text(json.dumps(closure,indent=2)); (out/'dependency-inventory.json').write_text(json.dumps(deps,indent=2)); print(json.dumps({k:v for k,v in closure.items() if k!='public_files'}))
+          PYCLOSURE
 
       - name: REV03.5 native browser generation and export audit
         working-directory: fmg
@@ -1926,6 +2009,19 @@ jobs:
              await page.evaluate(()=>window.FMG.Dialog.closeAll());
              const records=mapBytes.toString('utf8').split('\r\n');const bad=JSON.parse(records[14]);const target=bad.find(x=>x?.i&&!x.removed&&x.coa);target.coa={shield:cfg.shields[0],t1:'argent',charges:[{charge:excludedCharge,t:'azure',p:'e'}]};records[14]=JSON.stringify(bad);
              const rejected=path.join(dir,preset+'-rejected.map');await fs.writeFile(rejected,records.join('\r\n'));const history=await page.evaluate(()=>window.FMG.mapHistory.length);await page.locator('#mapToLoad').setInputFiles(rejected);await page.getByText('UFCP: map quarantined; original file unchanged. Review resource provenance before importing.',{exact:true}).first().waitFor({timeout:10000});check(r,'noncompliant_import_quarantined_'+excludedCharge,history===await page.evaluate(()=>window.FMG.mapHistory.length));await fs.unlink(rejected);}
+             r.interfaceEvidence={captured:[],errors:[]};
+             try {
+               await page.evaluate(()=>{window.FMG.Dialog.closeAll();document.querySelectorAll('#toasts > div').forEach(e=>e.click());});
+               if(!(await page.locator('#options').isVisible())) await page.locator('#optionsTrigger').click();
+               for(const tab of ['layers','style','options','tools','about']){
+                 try {
+                   await page.locator('#'+tab+'Tab').click();await page.locator('#'+tab+'Content').waitFor({state:'visible',timeout:10000});
+                   await page.screenshot({path:path.join(dir,preset+'-ui-'+tab+'.png')});
+                   const stats=await page.locator('#'+tab+'Content').evaluate(el=>[...el.querySelectorAll('button,input,select,[role="button"]')].filter(e=>e.getClientRects().length>0).map(e=>({id:e.id||null,label:e.getAttribute('aria-label')||e.getAttribute('data-tip')||e.textContent?.trim()||null,width:Math.round(e.getBoundingClientRect().width),height:Math.round(e.getBoundingClientRect().height)})));
+                   r.interfaceEvidence.captured.push({tab,controls:stats});
+                 }catch(e){r.interfaceEvidence.errors.push({tab,error:String(e).slice(0,200)});}
+               }
+             }catch(e){r.interfaceEvidence.errors.push({tab:'menu',error:String(e).slice(0,200)});}
              r.stage='complete';
             }catch{r.checks.execution=false;}finally{r.counts.externalRequestsBlocked=external;r.counts.pageErrors=pageErrors;r.counts.consoleErrors=consoleErrors;check(r,'no_page_errors',pageErrors===0);check(r,'no_external_requests',external===0);await context.close();}
            }
@@ -1961,9 +2057,10 @@ jobs:
           python3 - <<'PYZIP'
           from pathlib import Path
           import zipfile
-          allowed={'source-summary.json','source-private-inventory.json','runtime-summary.json','dependency-inventory.json','third-party-notices-candidate.txt','distribution-inventory.json','release-gate.json','remediation-summary.json','compiled-module-inventory.json','module-license-summary.json','font-audit.json'}
+          allowed={'source-summary.json','source-private-inventory.json','runtime-summary.json','dependency-inventory.json','third-party-notices-candidate.txt','distribution-inventory.json','release-gate.json','remediation-summary.json','compiled-module-inventory.json','module-license-summary.json','font-audit.json','rgbquant-exact-evidence.json','FMG-LICENSE.txt','reviewed-public-files.json','distributed-notices-review.txt','closure-evidence.json'}
           for preset in ('highFantasy','darkFantasy'):
               allowed.update(preset+s for s in ('.map','.svg','-names.json','-gallery.html','-roundtrip.map','-overview.png'))
+          allowed.update(p.name for p in Path('.').glob('*-ui-*.png'))
           with zipfile.ZipFile('../ufcp-review.zip','w',zipfile.ZIP_DEFLATED) as z:
               for name in sorted(allowed):
                   p=Path(name); assert p.is_file(), 'Expected review evidence missing'; z.write(p,name)
@@ -1982,7 +2079,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: UFCP-REV03.5D-encrypted-review
+          name: UFCP-REV03.5E-closure-encrypted-review
           path: ${{ runner.temp }}/ufcp-review.enc
           retention-days: 7
           if-no-files-found: error
