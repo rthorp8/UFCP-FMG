@@ -66,6 +66,26 @@ jobs:
           echo 'PASS: 586 overlay entries, 618 icon hashes and candidate registries verified.'
           rm -f "$RUNNER_TEMP/ufcp-overlay.zip" "$RUNNER_TEMP/ufcp-apply.py" "$RUNNER_TEMP/ufcp-apply.log"
 
+      - name: Apply verified REV03.4 compiler correction
+        working-directory: fmg
+        run: |
+          python3 - <<'PYFIX'
+          import hashlib, pathlib, re
+          p = pathlib.Path("src/model/political/emblems-generator.ts")
+          data = p.read_bytes()
+          assert hashlib.sha256(data).hexdigest() == "765bfd8d5ab5fc969be21567501b5f4cd7f6d8c071821d5ef268c1bc08c70d71", "Unexpected candidate source hash"
+          lines = data.decode("utf-8").splitlines(keepends=True)
+          lines[293] = lines[293].replace("const t1 =", "const safeT1 =")
+          for i in (296, 300, 302):
+              lines[i] = re.sub(r"\bt1\b", "safeT1", lines[i])
+          lines[300] = lines[300].replace("{safeT1:", "{t1:")
+          lines[302] = lines[302].replace("{safeT1,", "{t1: safeT1,")
+          result = "".join(lines).encode("utf-8")
+          assert hashlib.sha256(result).hexdigest() == "7125941762100d233807a5d678858ed5e160390885c183a1ec466931d7ce34d1", "Unexpected corrected source hash"
+          p.write_bytes(result)
+          print("PASS: Verified compiler correction applied.")
+          PYFIX
+
       - name: Compile modified FMG (no public source logs)
         working-directory: fmg
         run: |
