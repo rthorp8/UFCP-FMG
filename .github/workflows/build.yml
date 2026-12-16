@@ -1,0 +1,45 @@
+name: UFCP-FMG Baseline Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+  SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Retrieve FMG source
+        uses: actions/checkout@v5
+        with:
+          repository: Azgaar/Fantasy-Map-Generator
+          ref: 65c74ff299b54c144b6aa0b4d66ac37285fd8abc
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Verify source lockfile
+        run: |
+          echo "adaf4cef917c80605a81abc0cef585f7fee9a61303a699d93c15410342d55eed  package-lock.json" | sha256sum -c -
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile FMG
+        run: npm run build
+
+      - name: Verify build output
+        run: test -f dist/index.html
